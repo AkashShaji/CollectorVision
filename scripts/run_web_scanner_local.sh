@@ -7,4 +7,4 @@ PORT="${1:-8040}"
 cd "$ROOT"
 uv run python scripts/export_web_scanner_assets.py
 cd examples/web_scanner
-exec uv run python -m http.server "$PORT"
+exec uv run python -m http.server "$PORT" --bind 127.0.0.1

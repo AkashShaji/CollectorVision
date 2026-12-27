@@ -17,40 +17,35 @@ Catalog v2 is the default:
   confirmation.
 
 Append `?catalog=v1` to use the prepared static catalog bundle. This is the
-compatibility path, not the default. `?channel=testing` selects the separately
-published testing model bundle.
+compatibility path, not the default.
+
+After a scan is confirmed, the playable-card rules in [`playable/`](./playable)
+look the card up and show keep, review or purge. See
+[`docs/playable-scanner.md`](../../docs/playable-scanner.md).
 
 The standalone [`catalog_v2_example.html`](./catalog_v2_example.html) loads any
 published game catalog and displays its first record.
 
 ## Generated assets
 
-`assets/` and `vendor/` are generated and ignored by Git. The prepared stable
-and testing bundles are published as GitHub release assets. Pages downloads
-those bundles during deployment; it does not build models or the v1 catalog.
-
-The asset refresh workflow runs monthly and can also be started manually.
-Pages deploys on relevant source changes, its own schedule, or manual dispatch.
-These workflows are independent.
+`assets/`, `vendor/` and `data/` are generated and ignored by Git. The prepared
+bundle is a GitHub release asset pinned by SHA-256 in `assets.bundle.json`.
+Pages refuses a bundle that does not match the pin.
 
 ## Local development
 
-From the repository root:
+From the repository root, with Node 22 or later:
 
 ```bash
-./scripts/run_web_scanner_local.sh
+node scripts/playable/fetch-assets.mjs
+node scripts/playable/fetch-play-data.mjs
+node scripts/playable/serve.mjs
 ```
 
-This rebuilds the generated bundle and serves the scanner at
-<http://localhost:8040>.
+Then open <http://localhost:8040>. Only this computer can reach that server.
 
-To run the steps manually:
-
-```bash
-uv run python scripts/export_web_scanner_assets.py
-cd examples/web_scanner
-uv run python -m http.server 8040
-```
+`./scripts/run_web_scanner_local.sh` still rebuilds the bundle from the models
+with Python and `uv`.
 
 See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the runtime and deployment
 boundaries.

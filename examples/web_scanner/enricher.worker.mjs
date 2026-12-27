@@ -4,46 +4,29 @@
 //
 // Message protocol
 // ----------------
-// main → worker:   { type: 'enrich', cardId: string }
-// worker → main:   { type: 'enriched',   cardId, name, set, setName, priceUsd }
-//                  { type: 'enrichError', cardId, message }
+// main → worker:   { id, type: 'card', cardId }
+//                  { id, type: 'collection', cardIds }
+//                  { id, type: 'printings', oracleId, background }
+// worker → main:   { id, ok: true, value }
+//                  { id, ok: false, message }
+//
+// Queueing, rate limits and retries live in playable/scryfall-client.mjs.
 
-const cache = new Map();
+import { ScryfallClient } from "./playable/scryfall-client.mjs?v=__BUILD_ID__";
 
-async function fetchScryfallCard(cardId) {
-  if (cache.has(cardId)) {
-    return cache.get(cardId);
-  }
-  const response = await fetch(`https://api.scryfall.com/cards/${cardId}`, {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw new Error(`Scryfall lookup failed for ${cardId}: HTTP ${response.status}`);
-  }
-  const data = await response.json();
-  cache.set(cardId, data);
-  return data;
-}
+const client = new ScryfallClient();
+const handlers = {
+  card: ({ cardId }) => client.card(cardId),
+  collection: ({ cardIds }) => client.collection(cardIds),
+  printings: ({ oracleId, background }) => client.printings(oracleId, { background }),
+};
 
 self.onmessage = async ({ data }) => {
-  if (data.type !== "enrich") {
-    return;
-  }
+  const handler = handlers[data?.type];
+  if (!handler) return;
   try {
-    const card = await fetchScryfallCard(data.cardId);
-    self.postMessage({
-      type: "enriched",
-      cardId: data.cardId,
-      name: card.name,
-      set: card.set,
-      setName: card.set_name,
-      priceUsd: card.prices?.usd ?? null,
-    });
+    self.postMessage({ id: data.id, ok: true, value: await handler(data) });
   } catch (error) {
-    self.postMessage({
-      type: "enrichError",
-      cardId: data.cardId,
-      message: error?.message ?? String(error),
-    });
+    self.postMessage({ id: data.id, ok: false, message: error?.message ?? String(error) });
   }
 };

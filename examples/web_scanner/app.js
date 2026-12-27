@@ -1,10 +1,16 @@
+import {
+  cleanRotation, drawRotated, nextRotation, previewScale, rotatedSize, toCameraPoint,
+} from "./playable/camera-rotation.mjs?v=__BUILD_ID__";
+import { createPlayable } from "./playable/main.mjs?v=__BUILD_ID__";
+import { ScanGate } from "./playable/scan-gate.mjs?v=__BUILD_ID__";
+
 // Replaced by the deploy-pages CI workflow with the actual short commit SHA.
 const BUILD_ID = "__BUILD_ID__";
 
-const GITHUB_REPO = "HanClinto/CollectorVision";
+// Replaced by the deploy step with the repository this site was built from.
+const GITHUB_REPO = "__GITHUB_REPO__";
 const ASSET_CHANNELS = {
   stable: "./assets",
-  testing: "./testing/assets",
 };
 
 // DETECTOR_SIZE is kept here for the capture-bundle debug export.
@@ -15,12 +21,6 @@ const SCAN_INTERVAL_DEFAULT_MS = 50;
 const SCAN_INTERVAL_MAX_MS = 1000;
 const MOBILE_PREVIEW_INTERVAL_MS = 1000 / 15;
 
-const SOUND_PATHS = {
-  scanConfirmed: "./sounds/scan.wav",
-  priceHigh: "./sounds/pickup_high.wav",
-  priceMid: "./sounds/pickup_mid.wav",
-};
-
 const ASSET_DB_NAME = "collectorvision-web-scanner";
 const ASSET_STORE_NAME = "assets";
 const WEBGPU_PREF_KEY = "cv_webgpu_enabled";
@@ -28,11 +28,10 @@ const MATCH_SCORE_KEY = "cv_min_match_score";
 const CORNER_CONFIDENCE_KEY = "cv_min_corner_confidence";
 const SCAN_INTERVAL_KEY = "cv_scan_interval_ms";
 const ROTATION_INVARIANT_KEY = "cv_rotation_invariant_enabled";
+const CAMERA_ROTATION_KEY = "cv_camera_rotation";
 const MIN_MATCHES_DEFAULT = 2;
 const MATCHES_KEY = "cv_min_matches";
 const MIN_CORNER_CONFIDENCE_DEFAULT = 0.02;
-const SCAN_BUFFER_SIZE = 5;
-const SCANS_KEY = "cv_scans";
 const PERF_OVERLAY_KEY = "cv_perf_overlay_enabled";
 const DEBUG_MODE = new URLSearchParams(location.search).get("debug") === "1";
 const BOOT_TRACE_KEY = "cv_boot_trace";
@@ -56,7 +55,7 @@ const NOTES = [
   "WebGPU EP is opt-in (Settings → Inference Backend) — WASM is the safe default on all platforms.",
   "Scryfall enrichment runs after confirmation so the recognition loop stays local.",
   "Settings include a bundled sample-frame smoke test for local bring-up.",
-  "scan.wav fires on confirm; price-tier sounds fire after Scryfall returns.",
+  "Each counted scan plays one result sound: a price tier for keeps, or the verdict's own sound.",
   "Perspective dewarp runs locally in JS so startup stays simple and self-contained.",
 ];
 
@@ -360,40 +359,6 @@ function setText(id, value) {
   }
 }
 
-function formatCurrency(value) {
-  if (value === null || value === undefined || value === "") {
-    return "Price pending";
-  }
-  return `$${Number.parseFloat(value).toFixed(2)}`;
-}
-
-function buildTextExport(scans) {
-  return scans
-    .map((scan) => {
-      const setCode = (scan.setCode || "mtg").toUpperCase();
-      const setName = scan.setName || "Loading...";
-      return `${scan.name} — ${setName} (${setCode})`;
-    })
-    .join("\n");
-}
-
-function buildCsvExport(scans) {
-  const rows = [["name", "set_code", "set_name", "price_usd", "card_id", "count"]];
-  for (const scan of scans) {
-    rows.push([
-      scan.name,
-      scan.setCode,
-      scan.setName,
-      scan.priceUsd ?? "",
-      scan.cardId,
-      scan.count,
-    ]);
-  }
-  return rows
-    .map((row) => row.map((value) => `"${String(value).replaceAll("\"", "\"\"")}"`).join(","))
-    .join("\n");
-}
-
 function renderNotes() {
   const list = document.getElementById("notes");
   for (const note of NOTES) {
@@ -474,50 +439,6 @@ async function writeCachedAsset(key, value) {
     request.onsuccess = () => resolve();
     request.onerror = () => reject(request.error);
   });
-}
-
-function createAudioBus() {
-  const cache = new Map();
-
-  function getAudio(path) {
-    let audio = cache.get(path);
-    if (!audio) {
-      audio = new Audio(path);
-      audio.preload = "auto";
-      cache.set(path, audio);
-    }
-    return audio;
-  }
-
-  async function play(path) {
-    try {
-      const audio = getAudio(path).cloneNode();
-      await audio.play();
-    } catch (error) {
-      console.warn("audio play failed", error);
-    }
-  }
-
-  return {
-    preload() {
-      for (const path of Object.values(SOUND_PATHS)) {
-        getAudio(path);
-      }
-    },
-    playScanConfirmed() {
-      return play(SOUND_PATHS.scanConfirmed);
-    },
-    playPriceTier(priceUsd) {
-      const value = Number.parseFloat(priceUsd ?? "0");
-      if (value > 5) {
-        return play(SOUND_PATHS.priceHigh);
-      }
-      if (value > 0.25) {
-        return play(SOUND_PATHS.priceMid);
-      }
-      return Promise.resolve();
-    },
-  };
 }
 
 function updateCropPreview(cropBitmap) {
@@ -659,6 +580,20 @@ function buildIssueUrl(captureId, systemInfo) {
   return `https://github.com/${GITHUB_REPO}/issues/new?${params}`;
 }
 
+// Links to the repository this copy was built from.  A local copy has no
+// repository, so the feedback link stays hidden there.
+function renderRepositoryLinks() {
+  const known = /^[\w.-]+\/[\w.-]+$/.test(GITHUB_REPO) && !GITHUB_REPO.startsWith("__");
+  const feedback = document.getElementById("feedback-link");
+  const source = document.getElementById("source-link");
+  if (known) {
+    feedback.href = `https://github.com/${GITHUB_REPO}/issues/new`;
+    source.href = `https://github.com/${GITHUB_REPO}`;
+  }
+  feedback.hidden = !known;
+  source.hidden = !known;
+}
+
 function collectDebugLogEntries() {
   return Array.from(
     document.querySelectorAll("#debug-log .debug-entry"),
@@ -793,6 +728,7 @@ function setupCaptureButton(camera, captureState) {
           videoSensor: {
             width: camera.video.videoWidth,
             height: camera.video.videoHeight,
+            rotation: camera.rotation,
           },
           // processCanvas pixel dimensions — what the worker receives as a bitmap.
           processCanvas: {
@@ -856,7 +792,7 @@ function setupCaptureButton(camera, captureState) {
         const reportLink = document.getElementById("report-issue");
         if (reportLink) {
           reportLink.href = buildIssueUrl(captureId, systemInfo);
-          reportLink.hidden = false;
+          reportLink.hidden = GITHUB_REPO.startsWith("__");
         }
 
         btn.textContent = "Saved!";
@@ -870,47 +806,6 @@ function setupCaptureButton(camera, captureState) {
 
     captureState.pendingCapture = true;
   });
-}
-
-class ScanBucket {
-  constructor(windowSize = SCAN_BUFFER_SIZE, cooldownMs = 3500) {
-    this.windowSize = windowSize;
-    this.cooldownMs = cooldownMs;
-    this.records = [];
-    this.cooldowns = new Map();
-  }
-
-  push(rec) {
-    const now = Date.now();
-    for (const [id, expiry] of this.cooldowns) {
-      if (now >= expiry) {
-        this.cooldowns.delete(id);
-      }
-    }
-
-    const entry = rec && !this.cooldowns.has(rec.cardId) ? { ...rec, at: now } : null;
-    this.records.push(entry);
-    if (this.records.length > this.windowSize) {
-      this.records.shift();
-    }
-
-    if (!entry) {
-      return null;
-    }
-
-    const matches = this.records.filter((record) => record?.cardId === entry.cardId);
-    if (matches.length < getMinMatches()) {
-      return null;
-    }
-
-    const confirmed = matches.reduce(
-      (best, record) => (record.score > best.score ? record : best),
-      matches[0],
-    );
-    this.cooldowns.set(entry.cardId, now + this.cooldownMs);
-    this.records = [];
-    return confirmed;
-  }
 }
 
 // Writes live geometry values into the Settings sheet so they are readable on
@@ -992,9 +887,27 @@ class CameraSurface {
     this._previewFrame = null;
     this._lastPreviewRenderAt = 0;
     this._wasLive = false;
+    this.rotation = cleanRotation(localStorage.getItem(CAMERA_ROTATION_KEY));
+    this.rotateButton = document.getElementById("camera-rotate");
+    this.renderRotateButton();
+  }
+
+  renderRotateButton() {
+    this.rotateButton.textContent = this.rotation ? `↻ Rotate ${this.rotation}°` : "↻ Rotate";
+    this.rotateButton.setAttribute("aria-label", `Rotate camera, now ${this.rotation} degrees`);
+  }
+
+  rotate() {
+    this.rotation = nextRotation(this.rotation);
+    localStorage.setItem(CAMERA_ROTATION_KEY, String(this.rotation));
+    this.renderRotateButton();
+    // The outline on screen belongs to the old direction.
+    this.clearOverlay();
+    this.debugLog.info("camera rotation", `${this.rotation}°`);
   }
 
   bind(onStart, onStop) {
+    this.rotateButton.addEventListener("click", () => this.rotate());
     this.badge.addEventListener("click", async () => {
       if (this.stream) {
         // Live → pause: stop stream and scan loop entirely.
@@ -1152,8 +1065,8 @@ class CameraSurface {
       return;
     }
     const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
-    const vw = this.video.videoWidth;
-    const vh = this.video.videoHeight;
+    // Dimensions of the picture after the user's rotation.
+    const { width: vw, height: vh } = rotatedSize(this.video.videoWidth, this.video.videoHeight, this.rotation);
     // Use the actual video aspect ratio rather than the hardcoded 16/9
     // PREVIEW_ASPECT so that portrait cameras (e.g. Android 720×1280) are not
     // squeezed into a landscape process canvas.
@@ -1194,7 +1107,7 @@ class CameraSurface {
     }
 
     if (vw && vh) {
-      this.diag.set("diag-video", `${vw} × ${vh}`);
+      this.diag.set("diag-video", `${this.video.videoWidth} × ${this.video.videoHeight} (rotated ${this.rotation}°)`);
       this.diag.set("diag-video-aspect", `${(vw / vh).toFixed(3)} (process ${frameAspect.toFixed(3)})`);
     }
     this.diag.set("diag-dpr", String(dpr));
@@ -1202,8 +1115,9 @@ class CameraSurface {
     this.diag.set("diag-display-canvas", `${nextDisplayWidth} × ${nextDisplayHeight}`);
     if (dimensionsChanged) {
       recordBootTrace("camera:resize", {
-        videoWidth: vw,
-        videoHeight: vh,
+        videoWidth: this.video.videoWidth,
+        videoHeight: this.video.videoHeight,
+        rotation: this.rotation,
         processWidth: nextProcessWidth,
         processHeight: nextProcessHeight,
         displayWidth: nextDisplayWidth,
@@ -1212,7 +1126,7 @@ class CameraSurface {
       }, { debugOnly: true });
       this.debugLog.info(
         "resize",
-        `video=${vw}×${vh}`,
+        `video=${this.video.videoWidth}×${this.video.videoHeight} rotated ${this.rotation}°`,
         `process=${nextProcessWidth}×${nextProcessHeight}`,
         `display=${nextDisplayWidth}×${nextDisplayHeight}`,
         `dpr=${dpr}`,
@@ -1259,13 +1173,13 @@ class CameraSurface {
     const processWidth = this.processCanvas.width;
     const processHeight = this.processCanvas.height;
     if (processWidth && processHeight) {
-      this.processCtx.drawImage(this.video, sx, sy, sw, sh, 0, 0, processWidth, processHeight);
+      drawRotated(this.processCtx, this.video, sw, sh, this.rotation);
     }
 
     const displayWidth = this.preview.width;
     const displayHeight = this.preview.height;
     if (displayWidth && displayHeight && processWidth && processHeight) {
-      const scale = Math.max(displayWidth / processWidth, displayHeight / processHeight);
+      const scale = previewScale(displayWidth, displayHeight, processWidth, processHeight, this.rotation);
       const drawWidth = processWidth * scale;
       const drawHeight = processHeight * scale;
       const offsetX = (displayWidth - drawWidth) / 2;
@@ -1300,7 +1214,7 @@ class CameraSurface {
     const height = this.canvas.height;
     const processWidth = this.processCanvas.width;
     const processHeight = this.processCanvas.height;
-    const scale = Math.max(width / processWidth, height / processHeight);
+    const scale = previewScale(width, height, processWidth, processHeight, this.rotation);
     const offsetX = (processWidth * scale - width) / 2;
     const offsetY = (processHeight * scale - height) / 2;
     const pts = corners.map(([x, y]) => [
@@ -1358,7 +1272,7 @@ class CameraSurface {
       setTimeout(() => this.clearOverlay(), 1200);
 
       try {
-        const constraints = { advanced: [{ pointsOfInterest: [{ x, y }], focusMode: "manual" }] };
+        const constraints = { advanced: [{ pointsOfInterest: [toCameraPoint(x, y, this.rotation)], focusMode: "manual" }] };
         await track.applyConstraints(constraints);
         this.debugLog.info("tap-to-focus", `x=${x.toFixed(2)} y=${y.toFixed(2)}`);
       } catch (err) {
@@ -1379,89 +1293,6 @@ class CameraSurface {
     }
     return error?.message || "Camera failed";
   }
-}
-
-function saveScans(scans) {
-  try {
-    localStorage.setItem(SCANS_KEY, JSON.stringify(scans));
-  } catch {
-    // Storage quota exceeded or private-browsing restriction — silently ignore.
-  }
-}
-
-function loadScans() {
-  try {
-    const raw = localStorage.getItem(SCANS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function renderScanList(scans) {
-  const list = document.getElementById("scan-list");
-  const count = document.getElementById("scan-count");
-  const total = document.getElementById("ledger-total");
-  list.innerHTML = "";
-
-  if (!scans.length) {
-    const empty = document.createElement("li");
-    empty.className = "scan-card";
-    empty.innerHTML = `
-      <p class="scan-card__title">No cards yet</p>
-      <p class="scan-card__meta">Confirmed scans will appear here.</p>
-    `;
-    list.appendChild(empty);
-    count.textContent = "0 cards";
-    total.textContent = "$0.00";
-    return;
-  }
-
-  for (const scan of scans) {
-    const item = document.createElement("li");
-    item.className = "scan-card";
-    item.innerHTML = `
-      <div class="scan-card__top">
-        <div>
-          <p class="scan-card__title">${scan.name}</p>
-          <p class="scan-card__meta">${scan.setName} (${scan.setCode.toUpperCase()})</p>
-        </div>
-        <div class="scan-card__right">
-          <span class="count-badge">${scan.count}x</span>
-          <p class="scan-card__price">${formatCurrency(scan.priceUsd)}</p>
-        </div>
-      </div>
-    `;
-    list.appendChild(item);
-  }
-
-  const cardCount = scans.reduce((sum, scan) => sum + scan.count, 0);
-  const totalValue = scans.reduce(
-    (sum, scan) => sum + (Number.parseFloat(scan.priceUsd ?? "0") * scan.count),
-    0,
-  );
-  count.textContent = `${cardCount} cards`;
-  total.textContent = `$${totalValue.toFixed(2)}`;
-  saveScans(scans);
-}
-
-function ensureScanRecord(scans, cardId) {
-  let scan = scans.find((entry) => entry.cardId === cardId);
-  if (!scan) {
-    scan = {
-      cardId,
-      name: cardId,
-      setCode: "mtg",
-      setName: "Loading...",
-      priceUsd: null,
-      enriched: false,
-      count: 0,
-    };
-    scans.unshift(scan);
-  }
-  return scan;
 }
 
 function setupWebGpuToggle() {
@@ -1777,68 +1608,17 @@ function setupViewToggle() {
   });
 }
 
-function setupActions(scans) {
-  const trigger = document.getElementById("scan-count");
-  const dropdown = document.getElementById("count-dropdown");
-
-  const closeMenu = () => {
-    dropdown.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-  };
-
-  trigger.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const isOpen = !dropdown.hidden;
-    if (isOpen) {
-      closeMenu();
-    } else {
-      dropdown.hidden = false;
-      trigger.setAttribute("aria-expanded", "true");
-    }
-  });
-
-  document.addEventListener("click", closeMenu);
-
-  document.getElementById("copy-list").addEventListener("click", async () => {
-    const text = buildTextExport(scans);
-    await navigator.clipboard.writeText(text);
-    closeMenu();
-  });
-
-  document.getElementById("download-csv").addEventListener("click", () => {
-    const csv = buildCsvExport(scans);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "collectorvision-scans.csv";
-    link.click();
-    URL.revokeObjectURL(url);
-    closeMenu();
-  });
-
-  document.getElementById("clear-list").addEventListener("click", () => {
-    closeMenu();
-    if (!scans.length) return;
-    const cardCount = scans.reduce((sum, s) => sum + s.count, 0);
-    const noun = cardCount === 1 ? "card" : "cards";
-    if (!confirm(`Clear all ${cardCount} ${noun}? This cannot be undone.`)) return;
-    scans.splice(0, scans.length);
-    renderScanList(scans);
-  });
-}
-
-// createScannerLoop wires together the scanner and enricher workers with the
-// camera surface, scan bucket, audio bus, and UI.  All heavy computation
+// createScannerLoop wires together the scanner worker with the camera surface,
+// scan gate, playable-card rules, and UI.  All heavy computation
 // happens inside the workers; this function only handles message routing and
 // DOM updates.
 //
 // captureState is a shared object updated on every result message:
 //   { lastResult, lastDetectorBitmap, lastCropBitmap }
 function createScannerLoop(
-  camera, scannerWorker, enricherWorker, scans, audioBus, manifest, debugLog, diag, captureState, perfOverlay,
+  camera, scannerWorker, playable, debugLog, diag, captureState, perfOverlay,
 ) {
-  const bucket = new ScanBucket();
+  const gate = new ScanGate({ getMinMatches });
   let timer = null;
   let workerBusy = false;
   let scanIntervalMs = getScanIntervalMs();
@@ -1859,25 +1639,6 @@ function createScannerLoop(
     recordBootTrace("worker:message-error");
     debugLog.error("scanner worker message error");
     setText("camera-badge", "Scanner message error");
-  });
-
-  // Enricher results arrive here on the main thread.
-  enricherWorker.addEventListener("message", async ({ data }) => {
-    if (data.type === "enriched") {
-      const scan = scans.find((s) => s.cardId === data.cardId);
-      if (scan) {
-        scan.name = data.name;
-        scan.setCode = data.set;
-        scan.setName = data.setName;
-        scan.priceUsd = data.priceUsd;
-        scan.enriched = true;
-        renderScanList(scans);
-        await audioBus.playPriceTier(data.priceUsd);
-        debugLog.info("scryfall metadata ready", data.name, data.set, data.priceUsd ?? "n/a");
-      }
-    } else if (data.type === "enrichError") {
-      debugLog.warn("scryfall enrich failed", data.cardId, data.message);
-    }
   });
 
   // Scanner results arrive here.  The worker has already done detect/dewarp/
@@ -1946,14 +1707,14 @@ function createScannerLoop(
 
     if (!data.cardPresent) {
       camera.drawCorners(null);
-      bucket.push(null);
+      gate.noCard();
       setText("camera-badge", "No card");
       return;
     }
 
     if (!data.cornersValid) {
       camera.drawCorners(data.corners, "invalid");
-      bucket.push(null);
+      gate.unsure();
       setText("camera-badge", "Bad corners");
       debugLog.warn("skipping invalid corner quad", data.corners);
       return;
@@ -1963,13 +1724,13 @@ function createScannerLoop(
     diag.set("diag-corners", data.corners.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join("  "));
 
     if (!Number.isFinite(data.score) || data.score < getMinMatchScore()) {
-      bucket.push(null);
+      gate.unsure();
       setText("camera-badge", `Low match ${data.score?.toFixed(2) ?? "—"}`);
       debugLog.info("rejecting low-confidence match", data.cardId, `score=${data.score?.toFixed(4)}`);
       return;
     }
 
-    const confirmed = bucket.push({
+    const confirmed = gate.match({
       cardId: data.cardId,
       cardName: data.cardName ?? null,
       score: data.score,
@@ -1979,19 +1740,10 @@ function createScannerLoop(
       return;
     }
 
-    const scan = ensureScanRecord(scans, confirmed.cardId);
-    if (!scan.enriched && confirmed.cardName) {
-      scan.name = confirmed.cardName;
-    }
-    scan.count += 1;
-    renderScanList(scans);
     debugLog.info("confirmed scan", confirmed.cardId, `score=${confirmed.score.toFixed(4)}`);
     setText("camera-badge", `Match ${confirmed.score.toFixed(2)}`);
     camera.flashConfirmed();
-    await audioBus.playScanConfirmed();
-    if (scan.name === scan.cardId || !scan.enriched) {
-      enricherWorker.postMessage({ type: "enrich", cardId: confirmed.cardId });
-    }
+    await playable.onConfirmed(confirmed);
   });
 
   return {
@@ -2091,8 +1843,6 @@ function formatBytes(value) {
 async function boot() {
   const previousBootTrace = readStoredBootTrace();
   initializePerfOverlayPreference();
-  const scans = loadScans();
-  const audioBus = createAudioBus();
   const debugLog = createDebugLog();
   startBootTrace(previousBootTrace);
   const previousLastStage = previousBootTrace?.lastStage ?? null;
@@ -2121,7 +1871,8 @@ async function boot() {
 
   renderNotes();
   renderBuildId();
-  renderScanList(scans);
+  renderRepositoryLinks();
+  const playable = await createPlayable({ log: debugLog });
   setupSettingsSheet();
   setupDebugDock();
   setupWebGpuToggle();
@@ -2129,8 +1880,6 @@ async function boot() {
   setupMinMatchesSlider();
   setupRotationInvariantToggle();
   setupViewToggle();
-  setupActions(scans);
-  audioBus.preload();
   debugLog.info("booting scanner");
   loadingScreen.start("Preparing scanner runtime");
   camera.setLoading("Loading scanner");
@@ -2179,12 +1928,10 @@ async function boot() {
   setText("settings-detector-hash", modelVersionLabel(detectorModelKey(manifest), manifest));
   setText("settings-milo-hash", modelVersionLabel("milo", manifest));
 
-  // Create two workers.  The scanner worker does all GPU/CPU inference;
-  // the enricher worker handles Scryfall price lookups independently.
+  // The scanner worker does all GPU/CPU inference.  Scryfall lookups run in a
+  // separate worker owned by playable/main.mjs.
   const scannerWorkerUrl = new URL(`./scanner.worker.mjs?v=${BUILD_ID}`, import.meta.url);
   const scannerWorker = new Worker(scannerWorkerUrl, { type: "module" });
-  const enricherWorkerUrl = new URL(`./enricher.worker.mjs?v=${BUILD_ID}`, import.meta.url);
-  const enricherWorker = new Worker(enricherWorkerUrl, { type: "module" });
   recordBootTrace("boot:workers-created");
 
   // Wire up init-phase progress messages before posting 'init'.
@@ -2311,7 +2058,7 @@ async function boot() {
   setupPerfOverlayToggle(perfOverlay);
 
   const loop = createScannerLoop(
-    camera, scannerWorker, enricherWorker, scans, audioBus, manifest, debugLog, diag, captureState, perfOverlay,
+    camera, scannerWorker, playable, debugLog, diag, captureState, perfOverlay,
   );
   setupScanIntervalSlider((value) => loop.setIntervalMs(value));
   camera.bind(

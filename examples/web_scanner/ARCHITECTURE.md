@@ -44,10 +44,9 @@ catalog assets. `scripts/export_web_scanner_assets.py` generates `assets/` and
 vendors the required ONNX Runtime files. Generated directories are ignored by
 Git.
 
-Heavy stable and testing bundles are published as GitHub release assets. The
-Pages workflow downloads a prepared bundle, stamps build-ID placeholders
-throughout web sources, and deploys static files. The model/catalog refresh and
-Pages deployment workflows are independent.
+The bundle is a GitHub release asset. The Pages workflow downloads it, checks it
+against the SHA-256 in `assets.bundle.json`, copies an allowlist of files, stamps
+build-ID placeholders, and deploys. This fork has no automatic asset refresh.
 
 ## Caching
 

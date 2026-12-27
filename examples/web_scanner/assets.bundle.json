@@ -1,5 +1,9 @@
 {
   "release": "web-scanner-assets",
+  "file": "web-scanner-assets.tar.zst",
+  "size": 42573659,
+  "sha256": "6138910aedad5108c40bd0f2afffaef216326474594b53c128ad4e9cc158eb97",
+  "upstream_repository": "HanClinto/CollectorVision",
   "catalog_key": "hf://HanClinto/milo/scryfall-mtg",
   "bundle_channel": "stable",
   "model_channel": "stable",

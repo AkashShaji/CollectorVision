@@ -1,5 +1,8 @@
 name: Deploy Pages
 
+# Actions are pinned to commit hashes.  Only the last job can publish, and it
+# runs no repository code.
+
 on:
   push:
     branches:
@@ -7,91 +10,83 @@ on:
     paths:
       - ".github/workflows/deploy-pages.yml"
       - "examples/web_scanner/**"
+      - "scripts/playable/**"
   schedule:
-    - cron: "47 11 * * 1"
+    # Tournament data is rebuilt on Mondays.  This refreshes only that file: the
+    # scanner bundle is pinned by SHA-256 and cannot change on its own.
+    - cron: "23 6 * * 2"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  data:
+    name: Download data (read-only)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Download and verify the pinned scanner bundle
+        run: node scripts/playable/fetch-assets.mjs --out downloaded
+      - name: Download and check tournament data
+        run: |
+          node scripts/playable/fetch-play-data.mjs \
+            --out downloaded/data/play-data.json \
+            --fallback "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/play-data.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: site-data
+          path: downloaded
+          retention-days: 1
+
+  build:
+    name: Test and assemble
+    needs: data
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Test the rules
+        run: node tests/js/run_playable_tests.mjs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: site-data
+          path: examples/web_scanner
+      - name: Assemble the site
+        run: |
+          node scripts/playable/assemble-site.mjs \
+            --out site --build-id "${GITHUB_SHA::7}" --repository "$GITHUB_REPOSITORY"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: site
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Download prepared stable and testing scanner assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          STABLE_RELEASE="$(python - <<'PY'
-          import json
-          with open("examples/web_scanner/assets.bundle.json", "r", encoding="utf-8") as f:
-              print(json.load(f)["release"])
-          PY
-          )"
-          TESTING_RELEASE="$(python - <<'PY'
-          import json
-          with open("examples/web_scanner/assets.testing.bundle.json", "r", encoding="utf-8") as f:
-              print(json.load(f)["release"])
-          PY
-          )"
-          mkdir -p /tmp/web-scanner-assets/stable /tmp/web-scanner-assets/testing
-          gh release download "$STABLE_RELEASE" \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern "web-scanner-assets.tar.zst" \
-            --pattern "web-scanner-assets-metadata.json" \
-            --dir /tmp/web-scanner-assets/stable
-          if gh release view "$TESTING_RELEASE" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release download "$TESTING_RELEASE" \
-              --repo "$GITHUB_REPOSITORY" \
-              --pattern "web-scanner-assets.tar.zst" \
-              --pattern "web-scanner-assets-metadata.json" \
-              --dir /tmp/web-scanner-assets/testing
-          else
-            echo "Testing asset release is not published yet; deploying stable assets only."
-          fi
-          rm -rf examples/web_scanner/assets examples/web_scanner/vendor examples/web_scanner/bundle-metadata.json examples/web_scanner/testing
-          tar --zstd -xf /tmp/web-scanner-assets/stable/web-scanner-assets.tar.zst -C examples/web_scanner
-          if [[ -f /tmp/web-scanner-assets/testing/web-scanner-assets.tar.zst ]]; then
-            mkdir -p examples/web_scanner/testing
-            tar --zstd -xf /tmp/web-scanner-assets/testing/web-scanner-assets.tar.zst \
-              -C examples/web_scanner/testing assets bundle-metadata.json
-          fi
-
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-
-      - name: Stamp build ID
-        run: |
-          SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
-          git ls-files -z \
-            "examples/web_scanner/*.html" \
-            "examples/web_scanner/*.js" \
-            "examples/web_scanner/*.mjs" \
-            "examples/web_scanner/*.json" \
-            | xargs -0 sed -i "s/__BUILD_ID__/${SHORT_SHA}/g"
-          if git grep -n "__BUILD_ID__" -- examples/web_scanner; then
-            echo "Unstamped web scanner build ID placeholder remains."
-            exit 1
-          fi
-          echo "Stamped build ID: ${SHORT_SHA}"
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: examples/web_scanner
-
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
