@@ -1,4 +1,54 @@
-# CollectorVision
+# CollectorVision: playable card scanner
+
+**Try it: <https://akashshaji.github.io/CollectorVision/>**
+
+Point a phone or webcam at a Magic card and it tells you whether to **keep**,
+**review** or **purge** it, with a sound for each result. It runs in the
+browser. Camera frames are processed on your device and are not uploaded.
+
+This is a fork of [HanClinto/CollectorVision](https://github.com/HanClinto/CollectorVision),
+which provides the card recognition. The rest of this README, from
+[About CollectorVision](#about-collectorvision) on, is upstream's.
+
+## What this fork adds
+
+- **Verdicts.** By default a card is kept if it costs $0.50 or more, is rare or
+  mythic, has an EDHREC rank better than 15,000, or is in at least 1% of recent
+  tournament decks in a format. Every cutoff can be changed in Settings.
+- **Missing data never purges a card.** If a price or the tournament data cannot
+  be loaded, the card goes to review.
+- **Sounds.** Kept cards worth $0.50, $2, $5 and $20 or more each have their own
+  sound, so you can sort without looking at the screen.
+- **More valuable printings.** Before a purge, it checks whether the card could
+  be a pricier printing that looks the same.
+- **Camera rotation.** The **↻ Rotate** button turns the picture a quarter turn
+  at a time, for a camera mounted sideways or upside down.
+- **Scan list.** Running total, filters, undo, extra copies, foil finish,
+  per-card overrides, and CSV export.
+- **Safer deployment.** The model bundle is pinned by SHA-256, GitHub Actions
+  are pinned to commit hashes, and only the scanner is published.
+
+The camera cannot tell foil from nonfoil, so set the finish yourself. Check
+valuable cards by hand before you sell or discard anything.
+
+To run it on your own computer, with Node 22 or later:
+
+```bash
+node scripts/playable/fetch-assets.mjs
+node scripts/playable/fetch-play-data.mjs
+node scripts/playable/serve.mjs
+```
+
+Then open <http://localhost:8040>. See the
+[playable scanner guide](docs/playable-scanner.md) for usage and deployment.
+
+Prices and card data come from [Scryfall](https://scryfall.com), which does not
+endorse this app. Tournament data comes from
+[CardScanner](https://github.com/DarylNo/CardScanner).
+
+---
+
+# About CollectorVision
 
 Card identification library for collectible card games. Feed it a photo, get back a card identity.
 
@@ -9,7 +59,7 @@ Magic: The Gathering is the primary supported catalog today. Additional non-MTG 
 > Python and JavaScript before/after examples. Catalog v1 remains available for
 > custom NPZ catalogs.
 
-## Try online
+## Try the original online
 
 Experimental javascript port version hosted here: https://hanclinto.github.io/CollectorVision/
 
@@ -236,7 +286,8 @@ uv pip install -e '.[dev]'
 ## Web Scanner
 
 The browser scanner lives in `examples/web_scanner` and is deployed at
-<https://hanclinto.github.io/CollectorVision/>.
+<https://akashshaji.github.io/CollectorVision/>. The original, without the verdicts,
+is at <https://hanclinto.github.io/CollectorVision/>.
 
 ## Playground
 
