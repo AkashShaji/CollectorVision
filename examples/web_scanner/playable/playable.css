@@ -1,5 +1,7 @@
 /* Verdict banner, scan list additions and settings panel. */
 .action-button[hidden], .verdict [hidden] { display: none; }
+.fork-credit { margin: 0; padding: 0 1rem 0.8rem; background: var(--bar); color: #e8e4da; font-size: 0.9rem; }
+.fork-credit a { color: #fff; font-weight: 600; text-decoration: underline; }
 #camera-rotate { flex: none; }
 .verdict {
   padding: 0.9rem 1rem 1rem;
