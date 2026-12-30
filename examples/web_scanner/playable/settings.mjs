@@ -19,10 +19,10 @@ const MAX_TIERS = 12;
 export const DEFAULT_SETTINGS = deepFreeze({
   version: SETTINGS_VERSION,
   keepPrice: 0.50,          // USD
-  purgeRank: 15000,         // this rank and worse is purged
+  purgeRank: 10000,         // this rank and worse is purged
   keepRarities: { common: false, uncommon: false, rare: true, mythic: true, special: false, bonus: false },
   basicLands: "purge",      // keep | review | purge
-  newCardDays: 180,
+  newCardDays: 30,
   reviewLegends: false,
   tournamentKeepPct: 1,     // percent of decks; null turns the rule off
   checkPrintings: true,     // look for a more valuable printing before a purge

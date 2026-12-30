@@ -23,13 +23,14 @@ function run(card, { settings = DEFAULT_SETTINGS, ...ctx } = {}) {
 }
 
 const CASES = [
-  ["common $0.49 rank 14,999", facts({ prices: usd(0.49), edhrecRank: 14999 }), {}, "keep", "rank"],
-  ["common $0.49 rank 15,000", facts({ prices: usd(0.49), edhrecRank: 15000 }), {}, "purge", "low-rank"],
+  ["common $0.49 rank 9,999", facts({ prices: usd(0.49), edhrecRank: 9999 }), {}, "keep", "rank"],
+  ["common $0.49 rank 10,000", facts({ prices: usd(0.49), edhrecRank: 10000 }), {}, "purge", "low-rank"],
   ["common $0.50 rank 30,000", facts({ prices: usd(0.5), edhrecRank: 30000 }), {}, "keep", "price"],
   ["rare $0.05 rank 30,000", facts({ rarity: "rare", prices: usd(0.05), edhrecRank: 30000 }), {}, "keep", "rarity"],
   ["same rare, rare switched off", facts({ rarity: "rare", prices: usd(0.05), edhrecRank: 30000 }), { settings: noRares }, "purge", "low-rank"],
   ["common, no rank, old", facts({ edhrecRank: null }), {}, "review", "unranked"],
-  ["common, first printed 30 days ago", facts({ releasedAt: isoDaysAgo(30) }), {}, "review", "new-card"],
+  ["common, first printed 29 days ago", facts({ releasedAt: isoDaysAgo(29) }), {}, "review", "new-card"],
+  ["common, first printed 31 days ago", facts({ releasedAt: isoDaysAgo(31) }), {}, "purge", "low-rank"],
   ["common reprint, set released 30 days ago", facts({ releasedAt: isoDaysAgo(30), isReprint: true }), {}, "purge", "low-rank"],
   ["common, no price, rank 25,000", facts({ prices: usd(null) }), {}, "review", "no-price"],
   ["common, no price, rank 500", facts({ prices: usd(null), edhrecRank: 500 }), {}, "keep", "rank"],
@@ -90,7 +91,7 @@ test("all keep reasons are listed, main one first", () => {
   assert.equal(result.ruleId, "price");
   assert.deepEqual(result.keepReasons.map((r) => r.ruleId), ["price", "rarity", "rank"]);
   assert.deepEqual(result.keepReasons.map((r) => r.label), [
-    "$3.00 (cutoff $0.50)", "Rare, always kept", "#4,210 (cutoff #15,000)",
+    "$3.00 (cutoff $0.50)", "Rare, always kept", "#4,210 (cutoff #10,000)",
   ]);
   assert.deepEqual(run(facts({ edhrecRank: 100 })).keepReasons.map((r) => r.ruleId), ["rank"]);
 });

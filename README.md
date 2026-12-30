@@ -13,7 +13,7 @@ which provides the card recognition. The rest of this README, from
 ## What this fork adds
 
 - **Verdicts.** By default a card is kept if it costs $0.50 or more, is rare or
-  mythic, has an EDHREC rank better than 15,000, or is in at least 1% of recent
+  mythic, has an EDHREC rank better than 10,000, or is in at least 1% of recent
   tournament decks in a format. Every cutoff can be changed in Settings.
 - **Missing data never purges a card.** If a price or the tournament data cannot
   be loaded, the card goes to review.
