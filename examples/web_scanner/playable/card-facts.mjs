@@ -23,6 +23,14 @@ function parsePrice(value) {
   return Number.isFinite(number) && number >= 0 ? number : null;
 }
 
+/** Web pages about a card.  EDHREC's own router turns a name into the right page, also for two-sided cards. */
+export function cardLinks(card) {
+  return [
+    ["Scryfall", `https://scryfall.com/card/${encodeURIComponent(card.set)}/${encodeURIComponent(card.collectorNumber)}`],
+    ["EDHREC", `https://edhrec.com/route/?cc=${encodeURIComponent(card.name)}`],
+  ];
+}
+
 export function toCardFacts(card, fetchedAt) {
   const need = (ok, field) => {
     if (!ok) throw new Error(`Scryfall card data has no usable ${field}`);

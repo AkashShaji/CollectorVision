@@ -2,6 +2,7 @@
 // scan list and the settings panel.  All text goes in as text nodes, never as
 // HTML, because card names come from outside sources.
 
+import { cardLinks } from "./card-facts.mjs?v=__BUILD_ID__";
 import { buildCsv, buildText } from "./csv.mjs?v=__BUILD_ID__";
 import { calibrationTable, formatRank, formatUsd, REASON_TAGS } from "./rules.mjs?v=__BUILD_ID__";
 import {
@@ -94,6 +95,13 @@ export function createUi(app) {
     return parts.join(" · ");
   }
 
+  function linksLine(card) {
+    if (!card) return null;
+    return h("p", { class: "card-links" }, cardLinks(card).map(([site, href]) => h("a", {
+      href, target: "_blank", rel: "noopener noreferrer", "aria-label": `${card.name} on ${site} (opens in a new tab)`,
+    }, `${site} ↗`)));
+  }
+
   /** Finish, printing and override controls.  copies: how many copies a change moves. */
   function cardControls(record, copies) {
     const card = app.ledger.cards.get(record.cardId);
@@ -149,6 +157,7 @@ export function createUi(app) {
       h("p", { class: "verdict__name" }, card?.name ?? (record.name || "Unknown card"),
         record.count > 1 ? h("span", { class: "count-badge" }, `${record.count}x`) : null),
       h("p", { class: "verdict__facts" }, factsLine(card, result)),
+      linksLine(card),
       verdict === "keep" ? reasonTags(result)
         : verdict === "pending" ? null : h("p", { class: "verdict__reason" }, result.reason),
       h("div", { class: "verdict__actions" }, undo, button("+1 copy", () => app.addCopy(record.key)), foil),
@@ -221,7 +230,8 @@ export function createUi(app) {
           h("p", { class: "scan-card__title" },
             h("span", { class: "scan-card__verdict" }, `${VERDICT_ICONS[result.verdict]} ${result.verdict.toUpperCase()}`),
             " ", card?.name ?? (record.name || "Unknown card")),
-          h("p", { class: "scan-card__meta" }, factsLine(card, result) || result.reason)),
+          h("p", { class: "scan-card__meta" }, factsLine(card, result) || result.reason),
+          linksLine(card)),
         h("div", { class: "scan-card__right" },
           h("span", { class: "count-badge" }, `${record.count}x`),
           button(open ? "Close" : "Edit", () => {
@@ -239,8 +249,7 @@ export function createUi(app) {
       open ? h("div", {},
         h("div", { class: "verdict__actions" },
           button("+1", () => app.addCopy(record.key)),
-          button("−1", () => app.removeCopy(record.key)),
-          card ? h("a", { class: "pill", target: "_blank", rel: "noopener noreferrer", href: `https://scryfall.com/card/${encodeURIComponent(card.set)}/${encodeURIComponent(card.collectorNumber)}` }, "View on Scryfall") : null),
+          button("−1", () => app.removeCopy(record.key))),
         cardControls(record, Infinity)) : null);
   }
 

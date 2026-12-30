@@ -51,6 +51,8 @@ pinned, or a demo page is linked again.
   change the finish of one card in the banner.
 - **If you scan the next card before the answer arrives**, the first card makes
   no sound, and its row says so.
+- **Scryfall ↗** and **EDHREC ↗** on every scanned card open its pages in a new
+  tab.
 - **Check pile** lists cards whose verdict changed after you heard it.
 - **iPhone:** the ring/silent switch may mute the sounds.
 - Clearing the list keeps overrides and calibration labels.

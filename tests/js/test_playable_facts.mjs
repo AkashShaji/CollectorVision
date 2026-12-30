@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { cleanCardId, toCardFacts } from "../../examples/web_scanner/playable/card-facts.mjs";
+import { cardLinks, cleanCardId, toCardFacts } from "../../examples/web_scanner/playable/card-facts.mjs";
 import { NOW, facts, scryfallCard, test, uuid } from "./playable_fixtures.mjs";
 
 test("Scryfall card maps to CardFacts", () => {
@@ -50,4 +50,15 @@ test("catalog ids are cleaned and checked before use in a URL", () => {
   assert.equal(cleanCardId(`${uuid(1)}_back`), uuid(1));
   assert.equal(cleanCardId("../sets"), null);
   assert.equal(cleanCardId(null), null);
+});
+
+test("card links are escaped and stay on Scryfall and EDHREC", () => {
+  const links = (overrides) => Object.fromEntries(cardLinks(facts(overrides)));
+  assert.deepEqual(links({ name: "Fire // Ice", set: "dmr", collectorNumber: "215★" }), {
+    Scryfall: "https://scryfall.com/card/dmr/215%E2%98%85",
+    EDHREC: "https://edhrec.com/route/?cc=Fire%20%2F%2F%20Ice",
+  });
+  const odd = links({ name: "A&b=c#d", set: "../x", collectorNumber: "?y" });
+  assert.equal(odd.EDHREC, "https://edhrec.com/route/?cc=A%26b%3Dc%23d");
+  assert.equal(odd.Scryfall, "https://scryfall.com/card/..%2Fx/%3Fy");
 });

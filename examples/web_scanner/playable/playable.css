@@ -43,7 +43,9 @@
   font-size: 0.9rem;
   cursor: pointer;
 }
-a.pill { display: inline-flex; align-items: center; text-decoration: none; }
+.verdict .card-links, .scan-card .card-links { display: flex; flex-wrap: wrap; gap: 0 1.1rem; margin: 0; }
+.card-links a { display: inline-flex; align-items: center; min-height: 2.5rem; color: #1f55b5; font-size: 0.9rem; font-weight: 600; }
+.card-links a:focus-visible { outline: 3px solid #2f6fde; outline-offset: 2px; }
 .pill--on, .chip--on { border-color: var(--ink); background: var(--ink); color: white; }
 .pill--big { min-height: 3.2rem; padding-inline: 1.2rem; font-size: 1rem; font-weight: 700; }
 .chip { font-size: 0.82rem; font-variant-numeric: tabular-nums; }
